@@ -1,10 +1,10 @@
 pkgbase=vsx-kernel
 pkgname=('vsx-kernel' 'vsx-kernel-headers')
 pkgver=6.18.65
-pkgrel=3
+pkgrel=4
 pkgdesc='VSX Linux kernel, optimized for a small but complete desktop and rescue system'
 arch=('x86_64')
-makedepends=('clang' 'lld' 'llvm')
+makedepends=('bc' 'clang' 'lld' 'llvm')
 url='https://github.com/homu-sys/vsx-kernel'
 license=('GPL-2.0-only')
 options=('!strip')
