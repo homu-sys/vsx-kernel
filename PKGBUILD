@@ -8,7 +8,6 @@ url='https://github.com/homu-sys/vsx-kernel'
 license=('GPL-2.0-only')
 options=('!strip')
 _srcname=linux-$pkgver
-_kernver=$pkgver-vsx
 source=(
   "https://cdn.kernel.org/pub/linux/kernel/v6.x/${_srcname}.tar.xz"
   config
@@ -34,6 +33,7 @@ build() {
 _package-headers() {
   cd "$_srcname"
   make -s modules_prepare
+  local _kernver="$(make -s kernelrelease)"
 
   local builddir="$pkgdir/usr/lib/modules/$_kernver/build"
 
@@ -46,6 +46,7 @@ _package-headers() {
 
 package_vsx-kernel() {
   cd "$_srcname"
+  local _kernver="$(make -s kernelrelease)"
 
   depends=('coreutils' 'kmod' 'initramfs' 'linux-firmware')
   optdepends=(
@@ -60,6 +61,7 @@ package_vsx-kernel() {
   install -Dm644 arch/x86/boot/bzImage "$pkgdir/boot/vmlinuz-$_kernver"
   ln -s "vmlinuz-$_kernver" "$pkgdir/boot/vmlinuz-vsx"
 
+  install -d "$pkgdir/usr/lib/modules/$_kernver"
   make -s modules_install INSTALL_MOD_PATH="$pkgdir" INSTALL_MOD_STRIP=1
   rm -f "$pkgdir/usr/lib/modules/$_kernver/build" "$pkgdir/usr/lib/modules/$_kernver/source"
   depmod -b "$pkgdir/usr" "$_kernver"
