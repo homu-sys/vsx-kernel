@@ -1,7 +1,7 @@
 pkgbase=vsx-kernel
 pkgname=('vsx-kernel' 'vsx-kernel-headers')
 pkgver=6.18.65
-pkgrel=2
+pkgrel=3
 pkgdesc='VSX Linux kernel, optimized for a small but complete desktop and rescue system'
 arch=('x86_64')
 makedepends=('clang' 'lld' 'llvm')
@@ -10,14 +10,15 @@ license=('GPL-2.0-only')
 options=('!strip')
 _srcname=linux-$pkgver
 _llvm_prefix=${LLVM_PREFIX:-}
-_jobs=${VSX_JOBS:-1}
+_jobs=${VSX_JOBS:-$(nproc)}
+_lto_jobs=${VSX_LTO_JOBS:-$(nproc)}
 _make() {
   make -s -j"$_jobs" LLVM=1 LLVM_IAS=1 \
     CC="${_llvm_prefix}clang" CXX="${_llvm_prefix}clang++" \
     AR="${_llvm_prefix}llvm-ar" NM="${_llvm_prefix}llvm-nm" \
     LD="${_llvm_prefix}ld.lld" OBJCOPY="${_llvm_prefix}llvm-objcopy" \
     OBJDUMP="${_llvm_prefix}llvm-objdump" STRIP="${_llvm_prefix}llvm-strip" \
-    KBUILD_LDFLAGS=--thinlto-jobs=1 KBUILD_LDFLAGS_MODULE=--thinlto-jobs=1 \
+    KBUILD_LDFLAGS="--thinlto-jobs=$_lto_jobs" KBUILD_LDFLAGS_MODULE="--thinlto-jobs=$_lto_jobs" \
     "$@"
 }
 source=(
