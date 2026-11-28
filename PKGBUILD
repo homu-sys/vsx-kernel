@@ -1,13 +1,25 @@
 pkgbase=vsx-kernel
 pkgname=('vsx-kernel' 'vsx-kernel-headers')
 pkgver=6.18.65
-pkgrel=1
+pkgrel=2
 pkgdesc='VSX Linux kernel, optimized for a small but complete desktop and rescue system'
 arch=('x86_64')
+makedepends=('clang' 'lld' 'llvm')
 url='https://github.com/homu-sys/vsx-kernel'
 license=('GPL-2.0-only')
 options=('!strip')
 _srcname=linux-$pkgver
+_llvm_prefix=${LLVM_PREFIX:-}
+_jobs=${VSX_JOBS:-1}
+_make() {
+  make -s -j"$_jobs" LLVM=1 LLVM_IAS=1 \
+    CC="${_llvm_prefix}clang" CXX="${_llvm_prefix}clang++" \
+    AR="${_llvm_prefix}llvm-ar" NM="${_llvm_prefix}llvm-nm" \
+    LD="${_llvm_prefix}ld.lld" OBJCOPY="${_llvm_prefix}llvm-objcopy" \
+    OBJDUMP="${_llvm_prefix}llvm-objdump" STRIP="${_llvm_prefix}llvm-strip" \
+    KBUILD_LDFLAGS=--thinlto-jobs=1 KBUILD_LDFLAGS_MODULE=--thinlto-jobs=1 \
+    "$@"
+}
 source=(
   "https://cdn.kernel.org/pub/linux/kernel/v6.x/${_srcname}.tar.xz"
   config
@@ -22,18 +34,18 @@ sha256sums=(
 prepare() {
   cd "$_srcname"
   cp ../config .config
-  make -s olddefconfig
+  _make olddefconfig
 }
 
 build() {
   cd "$_srcname"
-  make -s -j$(nproc) all
+  _make all
 }
 
 _package-headers() {
   cd "$_srcname"
-  make -s modules_prepare
-  local _kernver="$(make -s kernelrelease)"
+  _make modules_prepare
+  local _kernver="$(_make kernelrelease)"
 
   local builddir="$pkgdir/usr/lib/modules/$_kernver/build"
 
@@ -46,7 +58,7 @@ _package-headers() {
 
 package_vsx-kernel() {
   cd "$_srcname"
-  local _kernver="$(make -s kernelrelease)"
+  local _kernver="$(_make kernelrelease)"
 
   depends=('coreutils' 'kmod' 'initramfs' 'linux-firmware')
   optdepends=(
@@ -62,7 +74,7 @@ package_vsx-kernel() {
   ln -s "vmlinuz-$_kernver" "$pkgdir/boot/vmlinuz-vsx"
 
   install -d "$pkgdir/usr/lib/modules/$_kernver"
-  make -s modules_install INSTALL_MOD_PATH="$pkgdir" INSTALL_MOD_STRIP=1
+  _make modules_install INSTALL_MOD_PATH="$pkgdir" INSTALL_MOD_STRIP=1
   rm -f "$pkgdir/usr/lib/modules/$_kernver/build" "$pkgdir/usr/lib/modules/$_kernver/source"
   depmod -b "$pkgdir/usr" "$_kernver"
 
