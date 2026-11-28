@@ -1,7 +1,7 @@
 pkgbase=vsx-kernel
 pkgname=('vsx-kernel' 'vsx-kernel-headers')
-pkgver=6.18.65
-pkgrel=4
+pkgver=7.3.6
+pkgrel=1
 pkgdesc='VSX Linux kernel, optimized for a small but complete desktop and rescue system'
 arch=('x86_64')
 makedepends=('bc' 'clang' 'lld' 'llvm')
@@ -22,12 +22,12 @@ _make() {
     "$@"
 }
 source=(
-  "https://cdn.kernel.org/pub/linux/kernel/v6.x/${_srcname}.tar.xz"
+  "https://cdn.kernel.org/pub/linux/kernel/v7.x/${_srcname}.tar.xz"
   config
   vsx-kernel.preset
 )
 sha256sums=(
-  'c92606f956f09dc50b5a0e2af9e86763fce27ada1647de97f8d1ac8cfc95801d'
+  '8183d475a76a0faffa92d6cd500af421f589dfd0300a0f1060bb875e11d45723'
   'SKIP'
   'SKIP'
 )
