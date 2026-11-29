@@ -74,6 +74,18 @@ You should see `linux-1.0.tar.xz` and `release`.
 
 `uname -r` will not change.
 
+## Wide installer
+
+`install-vsx-kernel.sh` detects over 20 distro IDs from `/etc/os-release` and uses the right package manager to install build dependencies, then builds and installs the selected branch.
+This branch is not bootable; use a buildable branch with the installer.
+
+
+```sh
+./install-vsx-kernel.sh --branch 7.3.6-stable
+```
+
+Recognized families include Arch/pacman, Debian/apt, Fedora or RHEL/dnf, SUSE/zypper, Alpine/apk, Void/xbps, Gentoo/emerge, Solus/eopkg, Slackware/slackpkg, and CRUX/prt-get.
+
 ## Suggestions
 
 If you have any suggestions, open an issue!
