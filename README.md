@@ -123,6 +123,24 @@ uname -r
 
 If it prints `7.3.6-vsx`, you are done!
 
+## Wide installer
+
+`install-vsx-kernel.sh` detects over 20 distro IDs from `/etc/os-release` and uses the right package manager to install build dependencies, then builds and installs the selected branch.
+
+```sh
+./install-vsx-kernel.sh --branch 7.3.6-stable
+```
+
+Useful options:
+
+```sh
+./install-vsx-kernel.sh --branch hardened-vsx --jobs 4 --lto-jobs 2 --yes
+./install-vsx-kernel.sh --branch 7.3.6-vsx-bloat --no-initramfs --no-bootloader
+./install-vsx-kernel.sh --help
+```
+
+Recognized families include Arch/pacman, Debian/apt, Fedora or RHEL/dnf, SUSE/zypper, Alpine/apk, Void/xbps, Gentoo/emerge, Solus/eopkg, Slackware/slackpkg, and CRUX/prt-get.
+
 ## Notes
 
 - Keep a known-good kernel entry in your bootloader.
