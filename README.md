@@ -83,7 +83,7 @@ sudo depmod 7.3.6-vsx
 Generate an initramfs:
 
 ```sh
-sudo dracut --kver 7.3.6-vsx /boot/initramfs-vsx.img
+sudo dracut --force /boot/initramfs-7.3.6-vsx.img 7.3.6-vsx
 ```
 
 Then update your bootloader config using your distro's normal command.
@@ -95,7 +95,7 @@ For systemd-boot, add `/boot/loader/entries/vsx.conf`:
 ```conf
 title VSX 7.3.6
 linux /vmlinuz-7.3.6-vsx
-initrd /initramfs-vsx.img
+initrd /initramfs-7.3.6-vsx.img
 options root=PARTUUID=YOUR_ROOT_PARTUUID rw rootfstype=YOUR_ROOT_FSTYPE
 ```
 
@@ -136,10 +136,13 @@ Useful options:
 ```sh
 ./install-vsx-kernel.sh --branch hardened-vsx --jobs 4 --lto-jobs 2 --yes
 ./install-vsx-kernel.sh --branch 7.3.6-vsx-bloat --no-initramfs --no-bootloader
+./install-vsx-kernel.sh --branch 7.3.6-stable --clean
 ./install-vsx-kernel.sh --help
 ```
 
 Recognized families include Arch or Visnux/pacman, Debian/apt, Fedora or RHEL/dnf, SUSE/zypper, Alpine/apk, Void/xbps, Gentoo/emerge, Solus/eopkg, Slackware/slackpkg, and CRUX/prt-get.
+
+The installer reuses `/tmp/vsx-kernel-build` by default so interrupted builds continue from cached objects. Use `--clean` to force a fresh source tree.
 
 ### Build killed with Error 137
 
