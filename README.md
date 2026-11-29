@@ -1,4 +1,8 @@
-# Welcome to the VSX kernel source tree!
+# Welcome to the VSX kernel source tree — `7.3.6-stable`
+
+This branch contains the daily-use VSX kernel for Linux `7.3.6`. It is built with LLVM/Clang, ThinLTO, `-Os`, and a broad desktop hardware config.
+
+Do not install kernels unless you can boot a previous kernel from your bootloader.
 
 ## What you will find here
 
@@ -9,9 +13,15 @@
 
 And much more!
 
-## Installation
+## Branches
 
-A basic clone and install on Arch Linux is simple:
+- `7.3.6-stable` — stable 7.3.6 VSX kernel
+- `hardened-vsx` — hardened 7.3.6 VSX kernel
+- `7.3.6-vsx-bloat` — joke branch with everything enabled
+- `1.0-vsx-joke` — novelty Linux 1.0 package
+- `main` — legacy 6.18.65 branch
+
+## Installation on Arch Linux
 
 ```sh
 git clone -b 7.3.6-stable --single-branch https://github.com/homu-sys/vsx-kernel.git ~/vsx-kernel; cd ~/vsx-kernel; makepkg -si
@@ -70,13 +80,7 @@ sudo make modules_install INSTALL_MOD_PATH=/ INSTALL_MOD_STRIP=1
 sudo depmod 7.3.6-vsx
 ```
 
-Generate an initramfs with your distro's tool, for example:
-
-```sh
-sudo dracut --kver 7.3.6-vsx /boot/initramfs-7.3.6-vsx.img
-```
-
-or, if using systemd-boot with the filename from this README:
+Generate an initramfs:
 
 ```sh
 sudo dracut --kver 7.3.6-vsx /boot/initramfs-vsx.img
@@ -122,7 +126,7 @@ If it prints `7.3.6-vsx`, you are done!
 ## Notes
 
 - Keep a known-good kernel entry in your bootloader.
-- Build defaults to all CPU cores. For low RAM, use `VSX_JOBS=1 makepkg -si` on Arch.
+- Build defaults to all CPU cores. For low RAM, use `VSX_JOBS=1 makepkg -si`.
 - The bloated and 1.0 kernels are for fun, not daily use.
 
 ## Suggestions
