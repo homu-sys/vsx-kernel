@@ -1,10 +1,10 @@
-pkgbase=vsx-kernel
-pkgname=('vsx-kernel' 'vsx-kernel-headers')
+pkgbase=vsx-kernel-bloat
+pkgname=('vsx-kernel-bloat' 'vsx-kernel-bloat-headers')
 pkgver=7.3.6
-pkgrel=3
-pkgdesc='VSX Linux kernel, optimized for a small but complete desktop and rescue system'
+pkgrel=1
+pkgdesc='Absurdly bloated VSX Linux kernel for fun, not daily use'
 arch=('x86_64')
-makedepends=('bc' 'clang' 'lld' 'llvm')
+makedepends=('bc' 'bison' 'clang' 'flex' 'libelf' 'lld' 'llvm' 'openssl' 'pahole')
 url='https://github.com/homu-sys/vsx-kernel'
 license=('GPL-2.0-only')
 options=('!strip')
@@ -24,7 +24,7 @@ _make() {
 source=(
   "https://cdn.kernel.org/pub/linux/kernel/v7.x/${_srcname}.tar.xz"
   config
-  vsx-kernel.preset
+  vsx-kernel-bloat.preset
 )
 sha256sums=(
   '8183d475a76a0faffa92d6cd500af421f589dfd0300a0f1060bb875e11d45723'
@@ -57,7 +57,7 @@ _package-headers() {
   cp -a arch/x86/include "$builddir/arch/x86/include"
 }
 
-package_vsx-kernel() {
+package_vsx-kernel-bloat() {
   cd "$_srcname"
   local _kernver="$(_make kernelrelease)"
 
@@ -67,23 +67,23 @@ package_vsx-kernel() {
     'linux-firmware-marvell: firmware for Marvell devices'
     'nvidia-open: NVIDIA open kernel modules'
   )
-  backup=('etc/mkinitcpio.d/vsx-kernel.preset')
+  backup=('etc/mkinitcpio.d/vsx-kernel-bloat.preset')
 
   install -Dm644 ../config "$pkgdir/boot/config-$_kernver"
   install -Dm644 System.map "$pkgdir/boot/System.map-$_kernver"
+  install -Dm644 vmlinux "$pkgdir/boot/vmlinux-$_kernver"
   install -Dm644 arch/x86/boot/bzImage "$pkgdir/boot/vmlinuz-$_kernver"
-  install -Dm644 arch/x86/boot/bzImage "$pkgdir/boot/vmlinuz-vsx"
+  install -Dm644 arch/x86/boot/bzImage "$pkgdir/boot/vmlinuz-vsx-bloat"
 
   install -d "$pkgdir/usr/lib/modules/$_kernver"
-  _make modules_install INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1
-  rm -f "$pkgdir/usr/lib/modules/$_kernver/build" "$pkgdir/usr/lib/modules/$_kernver/source"
+  _make modules_install INSTALL_MOD_PATH="$pkgdir/usr"
   depmod -b "$pkgdir/usr" "$_kernver"
 
-  install -Dm644 ../vsx-kernel.preset "$pkgdir/etc/mkinitcpio.d/vsx-kernel.preset"
+  install -Dm644 ../vsx-kernel-bloat.preset "$pkgdir/etc/mkinitcpio.d/vsx-kernel-bloat.preset"
 }
 
-package_vsx-kernel-headers() {
-  pkgdesc='Header files and scripts for building modules for vsx-kernel'
+package_vsx-kernel-bloat-headers() {
+  pkgdesc='Header files and scripts for building modules for vsx-kernel-bloat'
   depends=('coreutils')
 
   _package-headers

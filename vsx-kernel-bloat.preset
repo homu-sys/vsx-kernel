@@ -1,0 +1,10 @@
+PRESETS=('default' 'fallback')
+
+ALL_kver='/boot/vmlinuz-vsx-bloat'
+
+default_config='/etc/mkinitcpio.conf'
+default_image='/boot/initramfs-vsx-bloat.img'
+
+fallback_config='/etc/mkinitcpio.conf'
+fallback_image='/boot/initramfs-vsx-bloat-fallback.img'
+fallback_options='-S autodetect'
