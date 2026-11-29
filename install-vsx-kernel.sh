@@ -14,7 +14,7 @@ BRANCH_EXPLICIT=0
 ARGS=("$@")
 
 SUPPORTED_IDS=(
-  arch manjaro endeavouros artix blackarch parabola hyperbola kaos
+  arch visnux visnux-linux manjaro endeavouros artix blackarch parabola hyperbola kaos
   debian ubuntu linuxmint lmde pop elementary zorin kali parrot raspbian
   devuan mx antix deepin linuxlite peppermint fedora rhel centos rocky
   almalinux oraclelinux nobara ultramarine qubes openeuler opensuse-leap
@@ -81,7 +81,7 @@ detect_distro() {
 
   for token in $DISTRO_ID $DISTRO_LIKE; do
     case "$token" in
-      arch|manjaro|endeavouros|artix|blackarch|parabola|hyperbola|kaos)
+      arch|visnux|visnux-linux|manjaro|endeavouros|artix|blackarch|parabola|hyperbola|kaos)
         family=arch
         ;;
       debian|ubuntu|linuxmint|lmde|pop|elementary|zorin|kali|parrot|raspbian|devuan|mx|antix|deepin|linuxlite|peppermint)

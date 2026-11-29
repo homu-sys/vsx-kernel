@@ -141,7 +141,7 @@ If it prints `7.3.6-vsx-bloat`, you are done!
 ./install-vsx-kernel.sh --branch 7.3.6-vsx-bloat
 ```
 
-Recognized families include Arch/pacman, Debian/apt, Fedora or RHEL/dnf, SUSE/zypper, Alpine/apk, Void/xbps, Gentoo/emerge, Solus/eopkg, Slackware/slackpkg, and CRUX/prt-get.
+Recognized families include Arch or Visnux/pacman, Debian/apt, Fedora or RHEL/dnf, SUSE/zypper, Alpine/apk, Void/xbps, Gentoo/emerge, Solus/eopkg, Slackware/slackpkg, and CRUX/prt-get.
 
 ## Notes
 
