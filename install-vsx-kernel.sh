@@ -4,13 +4,14 @@ set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_DIR=${REPO_DIR:-$SCRIPT_DIR}
 BRANCH=${BRANCH:-}
-BUILD_DIR=${BUILD_DIR:-/tmp/opencode/vsx-kernel-build}
+BUILD_DIR=${BUILD_DIR:-/tmp/vsx-kernel-build}
 JOBS=${JOBS:-}
 LTO_JOBS=${LTO_JOBS:-}
 YES=0
 NO_INITRAMFS=0
 NO_BOOTLOADER=0
 BRANCH_EXPLICIT=0
+CLEAN=0
 ARGS=("$@")
 
 SUPPORTED_IDS=(
@@ -29,7 +30,8 @@ usage() {
     'Options:' \
     '  --branch NAME      Build a branch config: 7.3.6-stable, hardened-vsx, 7.3.6-vsx-bloat, main' \
     '  --repo PATH        VSX kernel repo path, default: script directory' \
-    '  --build-dir PATH   Source/build directory' \
+    '  --build-dir PATH   Source/build directory, default: /tmp/vsx-kernel-build' \
+    '  --clean            Extract source again instead of reusing cached objects' \
     '  --jobs N           Parallel build jobs, default: auto based on RAM' \
     '  --lto-jobs N       ThinLTO jobs, default: auto based on RAM' \
     '  --yes              Skip confirmation' \
@@ -84,10 +86,10 @@ choose_default_jobs() {
     lto=1
   elif (( mem_mib < 16384 )); then
     jobs=4
-    lto=2
+    lto=1
   else
     jobs=$cpus
-    lto=4
+    lto=2
   fi
 
   (( jobs > cpus )) && jobs=$cpus
@@ -281,7 +283,7 @@ set_profile() {
       SOURCE_URL=https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.6.tar.xz
       SOURCE_SHA=8183d475a76a0faffa92d6cd500af421f589dfd0300a0f1060bb875e11d45723
       GENERIC_IMAGE=vmlinuz-vsx
-      INITRD_PATH=/boot/initramfs-vsx.img
+      INITRD_PATH=/boot/initramfs-$KERNEL_RELEASE.img
       ENTRY_ID=vsx
       ENTRY_TITLE='VSX 7.3.6'
       PRESET_FILE=vsx-kernel.preset
@@ -292,8 +294,8 @@ set_profile() {
       KERNEL_RELEASE=7.3.6-vsx-hardened
       SOURCE_URL=https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.6.tar.xz
       SOURCE_SHA=8183d475a76a0faffa92d6cd500af421f589dfd0300a0f1060bb875e11d45723
-      GENERIC_IMAGE=vmlinuz-vsx
-      INITRD_PATH=/boot/initramfs-vsx.img
+      GENERIC_IMAGE=vmlinuz-vsx-hardened
+      INITRD_PATH=/boot/initramfs-$KERNEL_RELEASE.img
       ENTRY_ID=vsx-hardened
       ENTRY_TITLE='VSX 7.3.6 Hardened'
       PRESET_FILE=vsx-kernel.preset
@@ -305,7 +307,7 @@ set_profile() {
       SOURCE_URL=https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.6.tar.xz
       SOURCE_SHA=8183d475a76a0faffa92d6cd500af421f589dfd0300a0f1060bb875e11d45723
       GENERIC_IMAGE=vmlinuz-vsx-bloat
-      INITRD_PATH=/boot/initramfs-vsx-bloat.img
+      INITRD_PATH=/boot/initramfs-$KERNEL_RELEASE.img
       ENTRY_ID=vsx-bloat
       ENTRY_TITLE='VSX 7.3.6 Bloat'
       PRESET_FILE=vsx-kernel-bloat.preset
@@ -316,8 +318,8 @@ set_profile() {
       KERNEL_RELEASE=6.18.65-vsx
       SOURCE_URL=https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.65.tar.xz
       SOURCE_SHA=
-      GENERIC_IMAGE=vmlinuz-vsx
-      INITRD_PATH=/boot/initramfs-vsx.img
+      GENERIC_IMAGE=vmlinuz-vsx-legacy
+      INITRD_PATH=/boot/initramfs-$KERNEL_RELEASE.img
       ENTRY_ID=vsx-legacy
       ENTRY_TITLE='VSX 6.18.65 Legacy'
       PRESET_FILE=vsx-kernel.preset
@@ -334,7 +336,10 @@ set_profile() {
 
 prepare_source() {
   local tarball="$BUILD_DIR/linux-$KERNEL_VERSION.tar.xz"
+  local branch_marker
+  local fresh=0
   SRC_DIR="$BUILD_DIR/linux-$KERNEL_VERSION"
+  branch_marker="$SRC_DIR/.vsx-branch"
 
   mkdir -p "$BUILD_DIR"
 
@@ -347,15 +352,30 @@ prepare_source() {
     printf '%s  %s\n' "$SOURCE_SHA" "$tarball" | sha256sum -c -
   fi
 
-  rm -rf "$SRC_DIR"
-  tar -xf "$tarball" -C "$BUILD_DIR"
+  if (( CLEAN )) || [[ ! -f $SRC_DIR/Makefile ]]; then
+    fresh=1
+  elif [[ -f $branch_marker && $(< "$branch_marker") != "$BRANCH" ]]; then
+    fresh=1
+  elif [[ ! -f $branch_marker ]]; then
+    printf '%s\n' "$BRANCH" > "$branch_marker"
+  fi
 
-  if git -C "$REPO_DIR" cat-file -e "$BRANCH:config" 2>/dev/null; then
-    git -C "$REPO_DIR" show "$BRANCH:config" > "$SRC_DIR/.config"
-  elif (( BRANCH_EXPLICIT )); then
-    die "branch config not found: $BRANCH:config"
+  if (( fresh )); then
+    rm -rf "$SRC_DIR"
+    tar -xf "$tarball" -C "$BUILD_DIR"
+    printf '%s\n' "$BRANCH" > "$branch_marker"
   else
-    cp "$REPO_DIR/config" "$SRC_DIR/.config"
+    printf 'Reusing source tree: %s\n' "$SRC_DIR"
+  fi
+
+  if (( fresh )) || [[ ! -f $SRC_DIR/.config ]]; then
+    if git -C "$REPO_DIR" cat-file -e "$BRANCH:config" 2>/dev/null; then
+      git -C "$REPO_DIR" show "$BRANCH:config" > "$SRC_DIR/.config"
+    elif (( BRANCH_EXPLICIT )); then
+      die "branch config not found: $BRANCH:config"
+    else
+      cp "$REPO_DIR/config" "$SRC_DIR/.config"
+    fi
   fi
 }
 
@@ -398,6 +418,7 @@ install_kernel() {
 
 generate_initramfs() {
   local preset_tmp="$BUILD_DIR/$PRESET_FILE"
+  local preset_image=""
 
   if (( NO_INITRAMFS )); then
     warn 'skipping initramfs generation'
@@ -411,14 +432,23 @@ generate_initramfs() {
       cp "$REPO_DIR/$PRESET_FILE" "$preset_tmp"
     fi
     if [[ -f $preset_tmp ]]; then
+      while IFS='=' read -r key value; do
+        if [[ $key == default_image ]]; then
+          preset_image=${value//\'/}
+          break
+        fi
+      done < "$preset_tmp"
       install -Dm644 "$preset_tmp" "/etc/mkinitcpio.d/$PRESET_FILE"
       mkinitcpio -p "$PRESET_NAME"
+      if [[ -n $preset_image && -f $preset_image && $preset_image != "$INITRD_PATH" ]]; then
+        install -m644 "$preset_image" "$INITRD_PATH"
+      fi
       return 0
     fi
   fi
 
   if command -v dracut >/dev/null 2>&1; then
-    dracut --force --kver "$KERNEL_RELEASE" "$INITRD_PATH"
+    dracut --force "$INITRD_PATH" "$KERNEL_RELEASE"
     return 0
   fi
 
@@ -489,6 +519,10 @@ while (($#)); do
     --build-dir)
       BUILD_DIR=${2:?--build-dir needs a value}
       shift 2
+      ;;
+    --clean)
+      CLEAN=1
+      shift
       ;;
     --jobs)
       JOBS=${2:?--jobs needs a value}
