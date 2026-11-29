@@ -1,7 +1,7 @@
 pkgbase=vsx-kernel
 pkgname=('vsx-kernel' 'vsx-kernel-headers')
 pkgver=7.3.6
-pkgrel=1
+pkgrel=2
 pkgdesc='VSX Linux kernel, optimized for a small but complete desktop and rescue system'
 arch=('x86_64')
 makedepends=('bc' 'clang' 'lld' 'llvm')
@@ -75,7 +75,7 @@ package_vsx-kernel() {
   ln -s "vmlinuz-$_kernver" "$pkgdir/boot/vmlinuz-vsx"
 
   install -d "$pkgdir/usr/lib/modules/$_kernver"
-  _make modules_install INSTALL_MOD_PATH="$pkgdir" INSTALL_MOD_STRIP=1
+  _make modules_install INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1
   rm -f "$pkgdir/usr/lib/modules/$_kernver/build" "$pkgdir/usr/lib/modules/$_kernver/source"
   depmod -b "$pkgdir/usr" "$_kernver"
 
