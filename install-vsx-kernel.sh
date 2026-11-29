@@ -5,8 +5,8 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_DIR=${REPO_DIR:-$SCRIPT_DIR}
 BRANCH=${BRANCH:-}
 BUILD_DIR=${BUILD_DIR:-/tmp/opencode/vsx-kernel-build}
-JOBS=${JOBS:-$(nproc)}
-LTO_JOBS=${LTO_JOBS:-$JOBS}
+JOBS=${JOBS:-}
+LTO_JOBS=${LTO_JOBS:-}
 YES=0
 NO_INITRAMFS=0
 NO_BOOTLOADER=0
@@ -30,8 +30,8 @@ usage() {
     '  --branch NAME      Build a branch config: 7.3.6-stable, hardened-vsx, 7.3.6-vsx-bloat, main' \
     '  --repo PATH        VSX kernel repo path, default: script directory' \
     '  --build-dir PATH   Source/build directory' \
-    '  --jobs N           Parallel build jobs, default: nproc' \
-    '  --lto-jobs N       ThinLTO jobs, default: --jobs' \
+    '  --jobs N           Parallel build jobs, default: auto based on RAM' \
+    '  --lto-jobs N       ThinLTO jobs, default: auto based on RAM' \
     '  --yes              Skip confirmation' \
     '  --no-initramfs     Do not generate an initramfs' \
     '  --no-bootloader    Do not write bootloader config' \
@@ -47,6 +47,55 @@ die() {
 
 warn() {
   printf 'warning: %s\n' "$*" >&2
+}
+
+choose_default_jobs() {
+  local cpus mem_kib=0 limit_bytes="" limit_kib mem_mib jobs lto key value
+
+  cpus=$(nproc 2>/dev/null || printf '1')
+  while read -r key value _; do
+    if [[ $key == MemAvailable: ]]; then
+      mem_kib=${value:-0}
+      break
+    fi
+  done < /proc/meminfo
+
+  if [[ -r /sys/fs/cgroup/memory.max ]]; then
+    read -r limit_bytes < /sys/fs/cgroup/memory.max || true
+    if [[ $limit_bytes =~ ^[0-9]+$ ]] && (( limit_bytes > 0 )); then
+      limit_kib=$((limit_bytes / 1024))
+      (( mem_kib > limit_kib )) && mem_kib=$limit_kib
+    fi
+  elif [[ -r /sys/fs/cgroup/memory/memory.limit_in_bytes ]]; then
+    read -r limit_bytes < /sys/fs/cgroup/memory/memory.limit_in_bytes || true
+    if [[ $limit_bytes =~ ^[0-9]+$ ]] && (( limit_bytes > 0 )); then
+      limit_kib=$((limit_bytes / 1024))
+      (( mem_kib > limit_kib )) && mem_kib=$limit_kib
+    fi
+  fi
+
+  mem_mib=$((mem_kib / 1024))
+
+  if (( mem_mib < 4096 )); then
+    jobs=1
+    lto=1
+  elif (( mem_mib < 8192 )); then
+    jobs=2
+    lto=1
+  elif (( mem_mib < 16384 )); then
+    jobs=4
+    lto=2
+  else
+    jobs=$cpus
+    lto=4
+  fi
+
+  (( jobs > cpus )) && jobs=$cpus
+  (( lto > jobs )) && lto=$jobs
+
+  AUTO_JOBS=$jobs
+  AUTO_LTO_JOBS=$lto
+  AVAILABLE_MIB=$mem_mib
 }
 
 confirm() {
@@ -475,6 +524,11 @@ if (( EUID != 0 )); then
   exec sudo -E "$0" "${ARGS[@]}"
 fi
 
+choose_default_jobs
+JOBS=${JOBS:-$AUTO_JOBS}
+LTO_JOBS=${LTO_JOBS:-$AUTO_LTO_JOBS}
+(( LTO_JOBS > JOBS )) && LTO_JOBS=$JOBS
+
 [[ $JOBS =~ ^[0-9]+$ ]] || die '--jobs must be a number'
 [[ $LTO_JOBS =~ ^[0-9]+$ ]] || die '--lto-jobs must be a number'
 (( JOBS > 0 )) || die '--jobs must be greater than zero'
@@ -497,6 +551,7 @@ printf 'Family: %s\n' "$DISTRO_FAMILY"
 printf 'Installer: %s\n' "$INSTALLER"
 printf 'Branch: %s\n' "$BRANCH"
 printf 'Kernel: %s\n' "$KERNEL_RELEASE"
+printf 'Available RAM: %s MiB\n' "$AVAILABLE_MIB"
 printf 'Jobs: %s\n' "$JOBS"
 printf 'ThinLTO jobs: %s\n' "$LTO_JOBS"
 

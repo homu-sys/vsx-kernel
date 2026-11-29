@@ -143,6 +143,16 @@ If it prints `6.18.65-vsx`, you are done!
 
 Recognized families include Arch or Visnux/pacman, Debian/apt, Fedora or RHEL/dnf, SUSE/zypper, Alpine/apk, Void/xbps, Gentoo/emerge, Solus/eopkg, Slackware/slackpkg, and CRUX/prt-get.
 
+### Build killed with Error 137
+
+Error 137 means the build was killed, usually by the OOM killer during the ThinLTO `vmlinux.o` link. Rerun with one job.
+
+```sh
+./install-vsx-kernel.sh --branch main --jobs 1 --lto-jobs 1
+```
+
+The installer now auto-picks lower job counts on low-RAM systems and inside memory-limited containers.
+
 ## Notes
 
 - Keep a known-good kernel entry in your bootloader.
