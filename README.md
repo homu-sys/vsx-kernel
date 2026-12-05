@@ -86,18 +86,22 @@ Generate an initramfs:
 sudo dracut --force /boot/initramfs-7.3.6-vsx.img 7.3.6-vsx
 ```
 
-Then update your bootloader config using your distro's normal command.
+Then run `make bt-install` or update your bootloader config using your distro's normal command.
 
 ## Bootloader
 
-For systemd-boot, add `/boot/loader/entries/vsx.conf`:
+For systemd-boot, add `/boot/loader/entries/vsx-7.3.6.conf`:
 
 ```conf
 title VSX 7.3.6
+version 7.3.6-vsx
+sort-key vsx-7.3.6
 linux /vmlinuz-7.3.6-vsx
 initrd /initramfs-7.3.6-vsx.img
 options root=PARTUUID=YOUR_ROOT_PARTUUID rw rootfstype=YOUR_ROOT_FSTYPE
 ```
+
+Run `./install-vsx-kernel.sh --bt-install` or `make bt-install` to write this entry and set `vsx-7.3.6` as the systemd-boot default. Bootloader updates are opt-in so a build-only install never changes your boot menu. Other kernel entries stay in place as bootable fallbacks.
 
 Find the correct values with:
 
@@ -131,14 +135,29 @@ If it prints `7.3.6-vsx`, you are done!
 ./install-vsx-kernel.sh --branch 7.3.6-stable
 ```
 
+The installer is non-interactive by default. It builds, backs up the existing boot files, and installs the kernel. Bootloader changes are opt-in with `--bt-install`. Use `--ask` if you want the old confirmation prompt.
+
 Useful options:
 
 ```sh
-./install-vsx-kernel.sh --branch hardened-vsx --jobs 4 --lto-jobs 2 --yes
+./install-vsx-kernel.sh --branch 7.3.6-stable
+./install-vsx-kernel.sh --branch 7.3.6-stable --bt-install
+./install-vsx-kernel.sh --branch hardened-vsx --jobs 4 --lto-jobs 2 --bt-install
+./install-vsx-kernel.sh --branch 7.3.6-stable --ask
 ./install-vsx-kernel.sh --branch 7.3.6-vsx-bloat --no-initramfs --no-bootloader
+./install-vsx-kernel.sh --branch 7.3.6-stable --no-backup
 ./install-vsx-kernel.sh --branch 7.3.6-stable --clean
 ./install-vsx-kernel.sh --help
 ```
+
+To update only the bootloader after the kernel is already installed:
+
+```sh
+./install-vsx-kernel.sh --bt-install --bootloader-only
+make bt-install
+```
+
+Existing kernels and bootloader files are copied to `/var/backups/vsx-kernel/<UTC timestamp>/` before installation. Old kernel entries are left in the boot menu, so they remain available as fallbacks. Use `--backup-dir PATH` to store backups elsewhere, or `--no-backup` to skip the copy.
 
 Recognized families include Arch or Visnux/pacman, Debian/apt, Fedora or RHEL/dnf, SUSE/zypper, Alpine/apk, Void/xbps, Gentoo/emerge, Solus/eopkg, Slackware/slackpkg, and CRUX/prt-get.
 
@@ -152,7 +171,15 @@ Error 137 means the build was killed, usually by the OOM killer during the ThinL
 ./install-vsx-kernel.sh --branch 7.3.6-stable --jobs 1 --lto-jobs 1
 ```
 
-The installer now auto-picks lower job counts on low-RAM systems and inside memory-limited containers.
+The installer now auto-picks lower job counts on low-RAM systems and inside memory-limited containers. If a build still fails, it retries once at one build job and one ThinLTO job without wiping cached objects.
+
+### Built-in failsafes
+
+The installer checks required tools and free space, backs up existing boot files, verifies the generated kernel release before installing, verifies modules and initramfs after generation, and detects changed branch configs when reusing `/tmp/vsx-kernel-build`.
+
+### Lightweight hardening
+
+`7.3.6-stable` enables low-cost hardening: slab freelist randomization and hardening, page shuffling, kernel stack offset randomization by default, dmesg restriction, Yama, Landlock, kernel lockdown, fortified userspace copies, hardened usercopy, W+X boot checks, stack-end checks, strict device-memory access, and disables `/dev/port` and `/proc/kcore`. Debug-heavy options stay off to keep the kernel small and fast.
 
 ## Notes
 

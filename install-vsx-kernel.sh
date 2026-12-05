@@ -7,11 +7,15 @@ BRANCH=${BRANCH:-}
 BUILD_DIR=${BUILD_DIR:-/tmp/vsx-kernel-build}
 JOBS=${JOBS:-}
 LTO_JOBS=${LTO_JOBS:-}
-YES=0
+YES=1
 NO_INITRAMFS=0
-NO_BOOTLOADER=0
+NO_BOOTLOADER=1
+BOOTLOADER_ONLY=0
+NO_BACKUP=0
 BRANCH_EXPLICIT=0
 CLEAN=0
+BACKUP_DIR=${BACKUP_DIR:-/var/backups/vsx-kernel}
+BACKUP_PATH=""
 ARGS=("$@")
 
 SUPPORTED_IDS=(
@@ -34,9 +38,14 @@ usage() {
     '  --clean            Extract source again instead of reusing cached objects' \
     '  --jobs N           Parallel build jobs, default: auto based on RAM' \
     '  --lto-jobs N       ThinLTO jobs, default: auto based on RAM' \
-    '  --yes              Skip confirmation' \
+    '  --yes              Skip confirmation (default)' \
+    '  --ask              Ask for confirmation before installing' \
     '  --no-initramfs     Do not generate an initramfs' \
-    '  --no-bootloader    Do not write bootloader config' \
+    '  --bt-install       Write/update the bootloader entry (off by default)' \
+    '  --bootloader-only  Only write the bootloader entry, do not build/install' \
+    '  --no-bootloader    Do not write bootloader config (default)' \
+    '  --no-backup        Do not back up existing boot files' \
+    '  --backup-dir PATH  Backup directory, default: /var/backups/vsx-kernel' \
     '  -h, --help         Show this help' \
     ''
   printf 'Recognized distro IDs: %s\n' "${SUPPORTED_IDS[*]}"
@@ -284,7 +293,7 @@ set_profile() {
       SOURCE_SHA=8183d475a76a0faffa92d6cd500af421f589dfd0300a0f1060bb875e11d45723
       GENERIC_IMAGE=vmlinuz-vsx
       INITRD_PATH=/boot/initramfs-$KERNEL_RELEASE.img
-      ENTRY_ID=vsx
+      BOOTLOADER_ID=vsx-7.3.6
       ENTRY_TITLE='VSX 7.3.6'
       PRESET_FILE=vsx-kernel.preset
       PRESET_NAME=vsx-kernel
@@ -296,7 +305,7 @@ set_profile() {
       SOURCE_SHA=8183d475a76a0faffa92d6cd500af421f589dfd0300a0f1060bb875e11d45723
       GENERIC_IMAGE=vmlinuz-vsx-hardened
       INITRD_PATH=/boot/initramfs-$KERNEL_RELEASE.img
-      ENTRY_ID=vsx-hardened
+      BOOTLOADER_ID=vsx-7.3.6-hardened
       ENTRY_TITLE='VSX 7.3.6 Hardened'
       PRESET_FILE=vsx-kernel.preset
       PRESET_NAME=vsx-kernel
@@ -308,7 +317,7 @@ set_profile() {
       SOURCE_SHA=8183d475a76a0faffa92d6cd500af421f589dfd0300a0f1060bb875e11d45723
       GENERIC_IMAGE=vmlinuz-vsx-bloat
       INITRD_PATH=/boot/initramfs-$KERNEL_RELEASE.img
-      ENTRY_ID=vsx-bloat
+      BOOTLOADER_ID=vsx-7.3.6-bloat
       ENTRY_TITLE='VSX 7.3.6 Bloat'
       PRESET_FILE=vsx-kernel-bloat.preset
       PRESET_NAME=vsx-kernel-bloat
@@ -320,7 +329,7 @@ set_profile() {
       SOURCE_SHA=
       GENERIC_IMAGE=vmlinuz-vsx-legacy
       INITRD_PATH=/boot/initramfs-$KERNEL_RELEASE.img
-      ENTRY_ID=vsx-legacy
+      BOOTLOADER_ID=vsx-6.18.65-legacy
       ENTRY_TITLE='VSX 6.18.65 Legacy'
       PRESET_FILE=vsx-kernel.preset
       PRESET_NAME=vsx-kernel
@@ -336,10 +345,10 @@ set_profile() {
 
 prepare_source() {
   local tarball="$BUILD_DIR/linux-$KERNEL_VERSION.tar.xz"
-  local branch_marker
-  local fresh=0
+  local branch_marker config_marker config_hash marker_hash fresh=0
   SRC_DIR="$BUILD_DIR/linux-$KERNEL_VERSION"
   branch_marker="$SRC_DIR/.vsx-branch"
+  config_marker="$SRC_DIR/.vsx-config-sha256"
 
   mkdir -p "$BUILD_DIR"
 
@@ -350,6 +359,14 @@ prepare_source() {
 
   if [[ -n $SOURCE_SHA ]]; then
     printf '%s  %s\n' "$SOURCE_SHA" "$tarball" | sha256sum -c -
+  fi
+
+  if git -C "$REPO_DIR" cat-file -e "$BRANCH:config" 2>/dev/null; then
+    config_hash=$(git -C "$REPO_DIR" show "$BRANCH:config" | sha256sum | awk '{print $1}')
+  elif (( BRANCH_EXPLICIT )); then
+    die "branch config not found: $BRANCH:config"
+  else
+    config_hash=$(sha256sum "$REPO_DIR/config" | awk '{print $1}')
   fi
 
   if (( CLEAN )) || [[ ! -f $SRC_DIR/Makefile ]]; then
@@ -368,18 +385,20 @@ prepare_source() {
     printf 'Reusing source tree: %s\n' "$SRC_DIR"
   fi
 
-  if (( fresh )) || [[ ! -f $SRC_DIR/.config ]]; then
+  marker_hash=""
+  [[ -f $config_marker ]] && marker_hash=$(< "$config_marker")
+
+  if (( fresh )) || [[ ! -f $SRC_DIR/.config ]] || [[ $marker_hash != "$config_hash" ]]; then
     if git -C "$REPO_DIR" cat-file -e "$BRANCH:config" 2>/dev/null; then
       git -C "$REPO_DIR" show "$BRANCH:config" > "$SRC_DIR/.config"
-    elif (( BRANCH_EXPLICIT )); then
-      die "branch config not found: $BRANCH:config"
     else
       cp "$REPO_DIR/config" "$SRC_DIR/.config"
     fi
+    printf '%s\n' "$config_hash" > "$config_marker"
   fi
 }
 
-build_kernel() {
+set_make_args() {
   MAKE_ARGS=(
     LLVM=1
     LLVM_IAS=1
@@ -394,12 +413,58 @@ build_kernel() {
     KBUILD_LDFLAGS="--thinlto-jobs=$LTO_JOBS"
     KBUILD_LDFLAGS_MODULE="--thinlto-jobs=$LTO_JOBS"
   )
+}
+
+preflight() {
+  local free_build free_boot tool
+
+  for tool in make curl tar clang ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-strip bc zstd depmod; do
+    command -v "$tool" >/dev/null 2>&1 || die "missing tool: $tool"
+  done
+
+  mkdir -p "$BUILD_DIR" /boot
+  free_build=$(df -Pm "$BUILD_DIR" | awk 'NR==2 {print $4}')
+  free_boot=$(df -Pm /boot | awk 'NR==2 {print $4}')
+
+  [[ $free_build =~ ^[0-9]+$ ]] || die "cannot measure free space in $BUILD_DIR"
+  (( free_build >= 6000 )) || die "not enough free space in $BUILD_DIR: ${free_build} MiB, need 6000 MiB"
+  [[ $free_boot =~ ^[0-9]+$ ]] || die 'cannot measure free space in /boot'
+  (( free_boot >= 300 )) || die "not enough free space in /boot: ${free_boot} MiB, need 300 MiB"
+}
+
+verify_kernel_build() {
+  local release
+
+  release=$(make -s -C "$SRC_DIR" "${MAKE_ARGS[@]}" kernelrelease)
+  [[ $release == "$KERNEL_RELEASE" ]] || die "unexpected kernel release: $release, expected $KERNEL_RELEASE"
+  [[ -s $SRC_DIR/arch/x86/boot/bzImage ]] || die 'bzImage missing or empty'
+  [[ -s $SRC_DIR/System.map ]] || die 'System.map missing or empty'
+  [[ -s $SRC_DIR/.config ]] || die '.config missing or empty'
+}
+
+build_kernel() {
+  local status
+
+  set_make_args
 
   printf 'Preparing config with %s jobs\n' "$JOBS"
   make -C "$SRC_DIR" -j"$JOBS" "${MAKE_ARGS[@]}" olddefconfig
 
   printf 'Building %s with %s jobs\n' "$KERNEL_RELEASE" "$JOBS"
-  make -C "$SRC_DIR" -j"$JOBS" "${MAKE_ARGS[@]}" all
+  if make -C "$SRC_DIR" -j"$JOBS" "${MAKE_ARGS[@]}" all; then
+    verify_kernel_build
+    return 0
+  fi
+  status=$?
+
+  warn "build failed with status $status; retrying with 1 job and 1 ThinLTO job"
+  JOBS=1
+  LTO_JOBS=1
+  set_make_args
+
+  printf 'Retrying %s with 1 job\n' "$KERNEL_RELEASE"
+  make -C "$SRC_DIR" -j1 "${MAKE_ARGS[@]}" all
+  verify_kernel_build
 }
 
 install_kernel() {
@@ -414,6 +479,52 @@ install_kernel() {
   make -C "$SRC_DIR" "${MAKE_ARGS[@]}" INSTALL_MOD_PATH=/ INSTALL_MOD_STRIP=1 modules_install
   depmod -a "$KERNEL_RELEASE"
   rm -f "/lib/modules/$KERNEL_RELEASE/build" "/lib/modules/$KERNEL_RELEASE/source"
+  [[ -d /lib/modules/$KERNEL_RELEASE ]] || die "module directory missing: /lib/modules/$KERNEL_RELEASE"
+  [[ -s /lib/modules/$KERNEL_RELEASE/modules.dep ]] || die "modules.dep missing or empty for $KERNEL_RELEASE"
+}
+
+backup_existing_boot() {
+  local stamp dest f count=0
+  local -a boot_files=(
+    /boot/vmlinuz-*
+    /boot/initramfs-*.img
+    /boot/System.map-*
+    /boot/config-*
+    /boot/loader/loader.conf
+    /boot/loader/entries/*.conf
+    /boot/grub/grub.cfg
+    /boot/grub2/grub.cfg
+    /boot/efi/EFI/*/grub.cfg
+    /etc/default/grub
+  )
+
+  if (( NO_BACKUP )); then
+    warn 'skipping backup of existing boot files'
+    return 0
+  fi
+
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  dest="$BACKUP_DIR/$stamp"
+
+  for f in "${boot_files[@]}"; do
+    [[ -f $f ]] || continue
+    if (( count == 0 )); then
+      mkdir -p "$dest"
+    fi
+    case "$f" in
+      /boot/*) install -Dm644 "$f" "$dest/boot/${f#/boot/}" ;;
+      /etc/*) install -Dm644 "$f" "$dest/etc/${f#/etc/}" ;;
+    esac
+    count=$((count + 1))
+  done
+
+  if (( count == 0 )); then
+    warn 'no existing boot files found to back up'
+    return 0
+  fi
+
+  BACKUP_PATH=$dest
+  printf 'Backed up %s existing boot file(s) to %s\n' "$count" "$BACKUP_PATH"
 }
 
 generate_initramfs() {
@@ -443,12 +554,14 @@ generate_initramfs() {
       if [[ -n $preset_image && -f $preset_image && $preset_image != "$INITRD_PATH" ]]; then
         install -m644 "$preset_image" "$INITRD_PATH"
       fi
+      [[ -s $INITRD_PATH ]] || die "initramfs missing or empty: $INITRD_PATH"
       return 0
     fi
   fi
 
   if command -v dracut >/dev/null 2>&1; then
     dracut --force "$INITRD_PATH" "$KERNEL_RELEASE"
+    [[ -s $INITRD_PATH ]] || die "initramfs missing or empty: $INITRD_PATH"
     return 0
   fi
 
@@ -456,11 +569,20 @@ generate_initramfs() {
 }
 
 update_bootloader() {
-  local root_uuid root_fstype root_source root_opts cfg tool
+  local root_uuid root_fstype root_source root_opts cfg tool initrd_line
 
   if (( NO_BOOTLOADER )); then
     warn 'skipping bootloader update'
     return 0
+  fi
+
+  [[ -s /boot/vmlinuz-$KERNEL_RELEASE ]] || die "kernel image missing: /boot/vmlinuz-$KERNEL_RELEASE"
+
+  if [[ -s $INITRD_PATH ]]; then
+    initrd_line="initrd /$(basename "$INITRD_PATH")"
+  else
+    warn "initramfs missing: $INITRD_PATH; bootloader entry will not include one"
+    initrd_line=""
   fi
 
   root_uuid=$(findmnt -no PARTUUID / 2>/dev/null || true)
@@ -477,16 +599,22 @@ update_bootloader() {
 
   if [[ -d /boot/loader ]]; then
     install -d /boot/loader/entries
-    cat > "/boot/loader/entries/$ENTRY_ID.conf" <<EOF
+    cat > "/boot/loader/entries/$BOOTLOADER_ID.conf" <<EOF
 title $ENTRY_TITLE
+version $KERNEL_RELEASE
+sort-key $BOOTLOADER_ID
 linux /vmlinuz-$KERNEL_RELEASE
-initrd /$(basename "$INITRD_PATH")
+$initrd_line
 options $root_opts
 EOF
-    if [[ ! -f /boot/loader/loader.conf ]]; then
-      printf 'default %s\ntimeout 10\n' "$ENTRY_ID" > /boot/loader/loader.conf
+    if [[ -f /boot/loader/loader.conf ]] && grep -q '^default[[:space:]]' /boot/loader/loader.conf; then
+      sed -i "s/^default[[:space:]].*/default $BOOTLOADER_ID/" /boot/loader/loader.conf
+    elif [[ -f /boot/loader/loader.conf ]]; then
+      printf 'default %s\n' "$BOOTLOADER_ID" >> /boot/loader/loader.conf
+    else
+      printf 'default %s\ntimeout 10\n' "$BOOTLOADER_ID" > /boot/loader/loader.conf
     fi
-    printf 'Wrote systemd-boot entry: %s\n' "/boot/loader/entries/$ENTRY_ID.conf"
+    printf 'Wrote systemd-boot entry: %s\n' "/boot/loader/entries/$BOOTLOADER_ID.conf"
   fi
 
   if command -v update-grub >/dev/null 2>&1; then
@@ -536,13 +664,34 @@ while (($#)); do
       YES=1
       shift
       ;;
+    --ask)
+      YES=0
+      shift
+      ;;
     --no-initramfs)
       NO_INITRAMFS=1
+      shift
+      ;;
+    --bt-install)
+      NO_BOOTLOADER=0
+      shift
+      ;;
+    --bootloader-only)
+      BOOTLOADER_ONLY=1
+      NO_BOOTLOADER=0
       shift
       ;;
     --no-bootloader)
       NO_BOOTLOADER=1
       shift
+      ;;
+    --no-backup)
+      NO_BACKUP=1
+      shift
+      ;;
+    --backup-dir)
+      BACKUP_DIR=${2:?--backup-dir needs a value}
+      shift 2
       ;;
     -h|--help)
       usage
@@ -558,6 +707,22 @@ if (( EUID != 0 )); then
   exec sudo -E "$0" "${ARGS[@]}"
 fi
 
+REPO_DIR=$(cd -- "$REPO_DIR" && pwd)
+[[ -f $REPO_DIR/config ]] || die "no config found in $REPO_DIR"
+
+BRANCH=$(resolve_branch)
+BRANCH=${BRANCH#refs/heads/}
+BRANCH=${BRANCH#origin/}
+set_profile
+
+if (( BOOTLOADER_ONLY )); then
+  NO_BOOTLOADER=0
+  backup_existing_boot
+  update_bootloader
+  printf '\nBootloader updated for %s\n' "$KERNEL_RELEASE"
+  exit 0
+fi
+
 choose_default_jobs
 JOBS=${JOBS:-$AUTO_JOBS}
 LTO_JOBS=${LTO_JOBS:-$AUTO_LTO_JOBS}
@@ -568,16 +733,8 @@ LTO_JOBS=${LTO_JOBS:-$AUTO_LTO_JOBS}
 (( JOBS > 0 )) || die '--jobs must be greater than zero'
 (( LTO_JOBS > 0 )) || die '--lto-jobs must be greater than zero'
 
-REPO_DIR=$(cd -- "$REPO_DIR" && pwd)
-[[ -f $REPO_DIR/config ]] || die "no config found in $REPO_DIR"
-
 detect_distro
 set_installer
-
-BRANCH=$(resolve_branch)
-BRANCH=${BRANCH#refs/heads/}
-BRANCH=${BRANCH#origin/}
-set_profile
 
 printf 'Distro: %s\n' "$DISTRO_PRETTY"
 printf 'Distro ID: %s\n' "$DISTRO_ID"
@@ -592,12 +749,18 @@ printf 'ThinLTO jobs: %s\n' "$LTO_JOBS"
 confirm 'Continue?' || die 'aborted'
 
 install_dependencies
+preflight
 prepare_source
 build_kernel
+backup_existing_boot
 install_kernel
 generate_initramfs
 update_bootloader
 
 printf '\nInstalled %s\n' "$KERNEL_RELEASE"
-printf 'Reboot and select %s.\n' "$ENTRY_TITLE"
+if (( NO_BOOTLOADER )); then
+  printf 'Bootloader was not modified. Run with --bt-install or make bt-install to add it.\n'
+else
+  printf 'Reboot and select %s.\n' "$ENTRY_TITLE"
+fi
 printf 'Verify with: uname -r\n'
