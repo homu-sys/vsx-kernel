@@ -65,7 +65,8 @@ package_vsx-kernel() {
   optdepends=(
     'crda: to set the correct wireless channels of your country'
     'linux-firmware-marvell: firmware for Marvell devices'
-    'nvidia-open: NVIDIA open kernel modules'
+    'nvidia-open-dkms: NVIDIA open kernel modules built for this kernel'
+    'nvidia-dkms: NVIDIA proprietary kernel modules built for this kernel'
   )
   backup=('etc/mkinitcpio.d/vsx-kernel.preset')
 
